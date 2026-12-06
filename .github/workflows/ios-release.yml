@@ -71,36 +71,21 @@ jobs:
           pnpm tauri ios init --ci
           node scripts/patch-ios-plist.mjs --version "${{ steps.ver.outputs.version }}" --build "${{ steps.ver.outputs.build }}"
 
-      - name: Build unsigned iOS .app via xcodebuild
+      - name: Build unsigned iOS .app via Tauri iOS
         run: |
-          PROJ=$(find src-tauri/gen/apple -maxdepth 2 -name "*.xcodeproj" | head -n 1)
-          SCHEME=$(xcodebuild -list -json -project "$PROJ" | node -e "
-            const data = JSON.parse(require('fs').readFileSync(0,'utf8'));
-            const schemes = data.project.schemes || [];
-            const ios = schemes.find(s => /ios/i.test(s)) || schemes[0];
-            process.stdout.write(ios);
-          ")
-          echo "Building project=$PROJ scheme=$SCHEME"
-          xcodebuild \
-            -project "$PROJ" \
-            -scheme "$SCHEME" \
-            -configuration release \
-            -sdk iphoneos \
-            -destination 'generic/platform=iOS' \
-            CODE_SIGN_IDENTITY="" \
-            CODE_SIGNING_REQUIRED=NO \
-            CODE_SIGNING_ALLOWED=NO \
-            CONFIGURATION_BUILD_DIR="$PWD/build-ios" \
-            build
+          pnpm tauri ios build --ci --target aarch64 || true
+          echo "Searching for built .app bundle..."
+          find src-tauri/gen/apple/build -maxdepth 5 -name "*.app" || true
 
       - name: Package .ipa
         id: ipa
         run: |
-          APP_PATH=$(find "$PWD/build-ios" -maxdepth 2 -name "*.app" | head -n 1)
+          APP_PATH=$(find src-tauri/gen/apple/build -maxdepth 5 -name "*.app" | head -n 1)
           if [ -z "$APP_PATH" ]; then
             echo "No .app bundle produced"
             exit 1
           fi
+          echo "Packaging $APP_PATH"
           rm -rf Payload
           mkdir -p Payload
           cp -R "$APP_PATH" Payload/

@@ -67,3 +67,23 @@ for (const plist of plists) {
 
   console.log(`Patched ${plist}`);
 }
+
+// Disable Xcode code signing in generated project.pbxproj for unsigned SideStore/LiveContainer IPA builds
+const pbxMatches = [];
+for (const entry of fs.readdirSync(appleDir, { withFileTypes: true })) {
+  if (entry.isDirectory() && entry.name.endsWith('.xcodeproj')) {
+    const pbx = path.join(appleDir, entry.name, 'project.pbxproj');
+    if (fs.existsSync(pbx)) pbxMatches.push(pbx);
+  }
+}
+for (const pbx of pbxMatches) {
+  let content = fs.readFileSync(pbx, 'utf8');
+  if (!content.includes('CODE_SIGNING_ALLOWED = NO;')) {
+    content = content.replace(
+      /buildSettings = \{/g,
+      'buildSettings = {\n\t\t\t\tCODE_SIGNING_ALLOWED = NO;\n\t\t\t\tCODE_SIGNING_REQUIRED = NO;\n\t\t\t\tCODE_SIGN_IDENTITY = "";',
+    );
+    fs.writeFileSync(pbx, content, 'utf8');
+    console.log(`Disabled code signing in ${pbx}`);
+  }
+}
