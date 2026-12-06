@@ -1,0 +1,8 @@
+[default]
+description = "Default permissions for the Orvian iOS native plugin"
+permissions = [
+  "allow-play-native-video",
+  "allow-haptic",
+  "allow-pick-photos",
+  "allow-share-files",
+]

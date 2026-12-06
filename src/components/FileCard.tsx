@@ -1,0 +1,287 @@
+import { memo, useCallback, useEffect, useState, type MouseEvent } from 'react';
+import { useLongPress } from '../hooks/useLongPress';
+import {
+  IconFile,
+  IconFileCode,
+  IconFileMusic,
+  IconFileText,
+  IconFileTypePdf,
+  IconFolderFilled,
+  IconMovie,
+  IconPhoto,
+  IconStarFilled,
+} from '@tabler/icons-react';
+import { classifyPreview, formatBytes, getExtension } from '../lib/format';
+import { thumbUrl, type Category } from '../lib/tauri';
+import { useDriveStore } from '../stores/driveStore';
+
+export interface FileCardProps {
+  id: number;
+  name: string;
+  kind: string;
+  size: number;
+  hasThumbnail: boolean;
+  isFavorite: boolean;
+  color: string | null;
+  categoryIds: number[];
+  categories?: Category[];
+  categoryMap?: Map<number, Category>;
+  inTrash?: boolean;
+  aspect: string;
+  showSize: boolean;
+  showCategories: boolean;
+  showExtension: boolean;
+  selected: boolean;
+  focused: boolean;
+  onClick: (id: number, e: MouseEvent) => void;
+  onDoubleClick: (id: number) => void;
+  onContextMenu: (id: number, e: MouseEvent) => void;
+  onDropMove?: (destDirId: number, draggedId: number | null) => void;
+  onHoverDir?: (dirId: number) => void;
+  onHoverMedia?: (kind: 'video' | 'image') => void;
+}
+
+function FileGlyph({ name }: { name: string }) {
+  const kind = classifyPreview(name);
+  switch (kind) {
+    case 'image':
+      return <IconPhoto size={36} stroke={1.5} className="text-ink-muted" />;
+    case 'pdf':
+      return <IconFileTypePdf size={36} stroke={1.5} className="text-rose-400/80" />;
+    case 'video':
+      return <IconMovie size={36} stroke={1.5} className="text-sky-400/80" />;
+    case 'audio':
+      return <IconFileMusic size={36} stroke={1.5} className="text-violet-400/80" />;
+    case 'text': {
+      const ext = getExtension(name);
+      return ['ts', 'tsx', 'js', 'jsx', 'rs', 'json', 'py', 'html', 'css'].includes(ext) ? (
+        <IconFileCode size={36} stroke={1.5} className="text-emerald-400/80" />
+      ) : (
+        <IconFileText size={36} stroke={1.5} className="text-ink-muted" />
+      );
+    }
+    default:
+      return <IconFile size={36} stroke={1.5} className="text-ink-muted" />;
+  }
+}
+
+export const FileCard = memo(function FileCard({
+  id,
+  name,
+  kind,
+  size,
+  hasThumbnail,
+  isFavorite,
+  color,
+  categoryIds,
+  categories,
+  categoryMap,
+  inTrash = false,
+  aspect,
+  showSize,
+  showCategories,
+  showExtension,
+  selected,
+  focused,
+  onClick,
+  onDoubleClick,
+  onContextMenu,
+  onDropMove,
+  onHoverDir,
+  onHoverMedia,
+}: FileCardProps) {
+  const [imgErr, setImgErr] = useState(false);
+  const [imgLoaded, setImgLoaded] = useState(false);
+  const [dragOver, setDragOver] = useState(false);
+
+  const handleLongPress = useCallback(
+    (e: React.PointerEvent) => {
+      onContextMenu(id, e as unknown as MouseEvent);
+    },
+    [id, onContextMenu],
+  );
+  const longPressBind = useLongPress(handleLongPress);
+
+  useEffect(() => {
+    setImgErr(false);
+    setImgLoaded(false);
+  }, [id, hasThumbnail, inTrash]);
+
+  const isDir = kind === 'dir';
+  const ext = !isDir ? getExtension(name) : '';
+  const previewKind = !isDir ? classifyPreview(name) : 'other';
+  const isImage = previewKind === 'image';
+  const shouldAttemptThumb =
+    !isDir && (hasThumbnail || isImage || previewKind === 'video' || previewKind === 'pdf');
+  const resolvedCats: Category[] = [];
+  if (showCategories && categoryIds.length > 0) {
+    if (categoryMap) {
+      for (const cid of categoryIds) {
+        const cat = categoryMap.get(cid);
+        if (cat) {
+          resolvedCats.push(cat);
+          if (resolvedCats.length >= 2) break;
+        }
+      }
+    } else if (categories) {
+      for (const cat of categories) {
+        if (categoryIds.includes(cat.id)) {
+          resolvedCats.push(cat);
+          if (resolvedCats.length >= 2) break;
+        }
+      }
+    }
+  }
+
+  return (
+    <div
+      role="gridcell"
+      tabIndex={focused ? 0 : -1}
+      draggable={!inTrash}
+      onDragStart={
+        !inTrash
+          ? (e) => {
+              e.dataTransfer.setData('application/x-orvian-file-id', String(id));
+            }
+          : undefined
+      }
+      onDragOver={
+        isDir && !inTrash
+          ? (e) => {
+              if (!e.dataTransfer.types.includes('application/x-orvian-file-id')) return;
+              e.preventDefault();
+              setDragOver(true);
+            }
+          : undefined
+      }
+      onDragLeave={
+        isDir && !inTrash
+          ? (e) => {
+              if (e.currentTarget.contains(e.relatedTarget as Node)) return;
+              setDragOver(false);
+            }
+          : undefined
+      }
+      onDrop={
+        isDir && !inTrash
+          ? (e) => {
+              const raw = e.dataTransfer.getData('application/x-orvian-file-id');
+              setDragOver(false);
+              if (!raw) return;
+              e.preventDefault();
+              const draggedId = Number(raw);
+              if (!Number.isFinite(draggedId)) return;
+              onDropMove?.(id, draggedId);
+            }
+          : undefined
+      }
+      onClick={(e) => onClick(id, e)}
+      onDoubleClick={() => onDoubleClick(id)}
+      {...longPressBind}
+      onMouseEnter={
+        isDir && onHoverDir
+          ? () => onHoverDir(id)
+          : previewKind === 'video' || previewKind === 'image'
+            ? () => onHoverMedia?.(previewKind)
+            : undefined
+      }
+      onContextMenu={(e) => {
+        e.preventDefault();
+        onContextMenu(id, e);
+      }}
+      className={`group overflow-hidden rounded-[14px] bg-surface border flex flex-col transition-[background-color,border-color,transform] duration-120 active:scale-[0.98] cursor-pointer outline-none ${
+        dragOver
+          ? 'border-[var(--user-accent)] bg-surface-active'
+          : selected
+            ? 'border-[var(--user-accent)] bg-surface-active'
+            : focused
+              ? 'border-border-strong bg-surface-hover'
+              : 'border-border-subtle hover:border-border-default hover:bg-surface-hover'
+      }`}
+    >
+      <div
+        className={`relative w-full overflow-hidden flex items-center justify-center ${
+          aspect === '1:1'
+            ? 'aspect-square'
+            : aspect === '16:10'
+              ? 'aspect-[16/10]'
+              : 'aspect-[4/3]'
+        }`}
+      >
+        {isDir ? (
+          <IconFolderFilled
+            size={58}
+            style={{ color: color || 'var(--user-accent)' }}
+            className="transition-transform duration-120 group-hover:scale-105"
+          />
+        ) : shouldAttemptThumb && !imgErr ? (
+          <img
+            src={thumbUrl(id, isImage, inTrash)}
+            alt={name}
+            loading="lazy"
+            decoding="async"
+            onLoad={(e) => {
+              setImgLoaded(true);
+              if (previewKind === 'video') {
+                const { naturalWidth, naturalHeight } = e.currentTarget;
+                if (naturalWidth > 0 && naturalHeight > 0) {
+                  useDriveStore
+                    .getState()
+                    .recordVideoOrientation(id, naturalWidth, naturalHeight);
+                }
+              }
+            }}
+            onError={() => setImgErr(true)}
+            className={`w-full h-full object-cover transition-opacity duration-150 ${
+              imgLoaded ? 'opacity-100' : 'opacity-0'
+            }`}
+          />
+        ) : (
+          <FileGlyph name={name} />
+        )}
+
+        {isFavorite && (
+          <span className="absolute top-2 right-2 flex items-center justify-center text-amber-400 drop-shadow-[0_1px_3px_rgba(0,0,0,0.65)] pointer-events-none">
+            <IconStarFilled size={15} />
+          </span>
+        )}
+
+        {showExtension && ext && (
+          <span className="absolute bottom-1.5 left-1.5 px-1.5 py-0.5 rounded-[5px] bg-canvas/85 text-[10px] font-semibold uppercase tracking-[0.04em] text-ink-secondary">
+            {ext}
+          </span>
+        )}
+      </div>
+
+      <div className="px-1.5 pt-1 pb-1.5 min-w-0 text-center">
+        <div className="text-[12px] font-medium text-ink truncate leading-tight" title={name}>
+          {name}
+        </div>
+        {showSize && (
+          <div
+            aria-hidden={isDir ? true : undefined}
+            className="mt-0.5 text-[10.5px] leading-tight text-ink-muted tabular-data truncate text-center"
+          >
+            {!isDir ? formatBytes(size) : '\u00A0'}
+          </div>
+        )}
+        {showCategories && (
+          <div className="mt-0.5 min-h-[12px] flex flex-nowrap items-center justify-center gap-1 overflow-hidden">
+            {resolvedCats.map((cat) => (
+              <span
+                key={cat.id}
+                className="px-1.5 py-[1px] rounded-full text-[8px] leading-[10px] font-medium truncate min-w-0"
+                style={{
+                  backgroundColor: cat.color ? `${cat.color}24` : 'var(--badge-neutral-bg)',
+                  color: cat.color || 'var(--badge-neutral-ink)',
+                }}
+              >
+                {cat.name}
+              </span>
+            ))}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+});

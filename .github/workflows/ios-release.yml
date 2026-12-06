@@ -1,0 +1,132 @@
+name: Build & Publish Orvian iOS IPA
+
+on:
+  push:
+    branches:
+      - main
+    paths-ignore:
+      - 'source.json'
+      - 'README.md'
+      - 'docs/**'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: ios-release-main
+  cancel-in-progress: false
+
+jobs:
+  build-ios-ipa:
+    runs-on: macos-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Setup Rust (aarch64-apple-ios)
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-ios
+
+      - name: Rust cache
+        uses: swatinem/rust-cache@v2
+        with:
+          workspaces: 'src-tauri -> target'
+
+      - name: Install frontend dependencies & build web assets
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm build
+
+      - name: Compute build version
+        id: ver
+        run: |
+          VERSION="0.1.${GITHUB_RUN_NUMBER}"
+          echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
+          echo "build=${GITHUB_RUN_NUMBER}" >> "$GITHUB_OUTPUT"
+          node -e "
+            const fs = require('fs');
+            const p = 'src-tauri/tauri.conf.json';
+            const cfg = JSON.parse(fs.readFileSync(p, 'utf8'));
+            cfg.version = '${VERSION}';
+            fs.writeFileSync(p, JSON.stringify(cfg, null, 2) + '\n');
+          "
+
+      - name: Initialize Tauri iOS Xcode project
+        run: |
+          pnpm tauri ios init --ci
+          node scripts/patch-ios-plist.mjs --version "${{ steps.ver.outputs.version }}" --build "${{ steps.ver.outputs.build }}"
+
+      - name: Build unsigned iOS .app via xcodebuild
+        run: |
+          PROJ=$(find src-tauri/gen/apple -maxdepth 2 -name "*.xcodeproj" | head -n 1)
+          SCHEME=$(xcodebuild -list -json -project "$PROJ" | node -e "
+            const data = JSON.parse(require('fs').readFileSync(0,'utf8'));
+            const schemes = data.project.schemes || [];
+            const ios = schemes.find(s => /ios/i.test(s)) || schemes[0];
+            process.stdout.write(ios);
+          ")
+          echo "Building project=$PROJ scheme=$SCHEME"
+          xcodebuild \
+            -project "$PROJ" \
+            -scheme "$SCHEME" \
+            -configuration release \
+            -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
+            CODE_SIGN_IDENTITY="" \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGNING_ALLOWED=NO \
+            CONFIGURATION_BUILD_DIR="$PWD/build-ios" \
+            build
+
+      - name: Package .ipa
+        id: ipa
+        run: |
+          APP_PATH=$(find "$PWD/build-ios" -maxdepth 2 -name "*.app" | head -n 1)
+          if [ -z "$APP_PATH" ]; then
+            echo "No .app bundle produced"
+            exit 1
+          fi
+          rm -rf Payload
+          mkdir -p Payload
+          cp -R "$APP_PATH" Payload/
+          IPA_NAME="Orvian-iOS-${{ steps.ver.outputs.version }}.ipa"
+          zip -qr "$IPA_NAME" Payload
+          ls -lh "$IPA_NAME"
+          echo "ipa_name=${IPA_NAME}" >> "$GITHUB_OUTPUT"
+
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          COMMIT_MSG=$(git log -1 --pretty=%s)
+          gh release create "v${{ steps.ver.outputs.version }}" "${{ steps.ipa.outputs.ipa_name }}" \
+            --title "Orvian iOS v${{ steps.ver.outputs.version }}" \
+            --notes "$COMMIT_MSG"
+
+      - name: Update SideStore / LiveContainer source.json
+        run: |
+          COMMIT_MSG=$(git log -1 --pretty=%s)
+          node scripts/update-source-json.mjs \
+            --version "${{ steps.ver.outputs.version }}" \
+            --build "${{ steps.ver.outputs.build }}" \
+            --ipa "${{ steps.ipa.outputs.ipa_name }}" \
+            --repo "${{ github.repository }}" \
+            --description "$COMMIT_MSG"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add source.json
+          git commit -m "chore(release): update SideStore source.json for v${{ steps.ver.outputs.version }} [skip ci]"
+          git push origin HEAD:main

@@ -1,0 +1,19 @@
+{
+  "name": "Orvian iOS",
+  "identifier": "com.orvian.kdrive.ios.source",
+  "subtitle": "Client personnel Infomaniak kDrive 120Hz pour iPhone",
+  "sourceURL": "https://raw.githubusercontent.com/Leboxis/Orvian-iOS/main/source.json",
+  "apps": [
+    {
+      "name": "Orvian",
+      "bundleIdentifier": "com.orvian.kdrive.ios",
+      "developerName": "Leboxis",
+      "subtitle": "Client kDrive 120Hz & lecteur natif",
+      "localizedDescription": "Client personnel Infomaniak kDrive en Rust + React (Tauri v2 iOS) avec fluidité 120Hz ProMotion, lecteur vidéo natif AVPlayer et ergonomie tactile iPhone.",
+      "iconURL": "https://raw.githubusercontent.com/Leboxis/Orvian-iOS/main/src-tauri/icons/icon.png",
+      "tintColor": "#0066FF",
+      "category": "utilities",
+      "versions": []
+    }
+  ]
+}
