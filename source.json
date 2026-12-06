@@ -13,7 +13,22 @@
       "iconURL": "https://raw.githubusercontent.com/Leboxis/Orvian-IOS-v2/main/src-tauri/icons/icon.png",
       "tintColor": "#0066FF",
       "category": "utilities",
-      "versions": []
+      "versions": [
+        {
+          "version": "0.1.4",
+          "buildVersion": "4",
+          "date": "2026-12-06T21:08:47.878Z",
+          "localizedDescription": "fix: align @tauri-apps/api and plugin-dialog versions with Rust crates",
+          "downloadURL": "https://github.com/Leboxis/Orvian-IOS-v2/releases/download/v0.1.4/Orvian-iOS-0.1.4.ipa",
+          "size": 5859764,
+          "minOSVersion": "16.0"
+        }
+      ],
+      "version": "0.1.4",
+      "versionDate": "2026-12-06T21:08:47.878Z",
+      "versionDescription": "fix: align @tauri-apps/api and plugin-dialog versions with Rust crates",
+      "downloadURL": "https://github.com/Leboxis/Orvian-IOS-v2/releases/download/v0.1.4/Orvian-iOS-0.1.4.ipa",
+      "size": 5859764
     }
   ]
 }
