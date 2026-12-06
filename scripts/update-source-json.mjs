@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-const DEFAULT_REPO = 'Leboxis/Orvian-iOS';
+const DEFAULT_REPO = 'Leboxis/Orvian-IOS-v2';
 const BUNDLE_ID = 'com.orvian.kdrive.ios';
 const SOURCE_ID = 'com.orvian.kdrive.ios.source';
 const MAX_VERSIONS = 20;
