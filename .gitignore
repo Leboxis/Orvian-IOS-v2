@@ -1,0 +1,7 @@
+node_modules/
+dist/
+**/target/
+src-tauri/gen/apple/build/
+*.ipa
+.DS_Store
+.superpowers/
